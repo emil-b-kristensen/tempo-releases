@@ -1,0 +1,75 @@
+# Posts {tag, title, notes, url, version} to the Content and Voice webhooks when a
+# GitHub Release is published. version is tag_name with one leading "v" removed
+# (v0.1.310 -> 0.1.310). An empty webhook secret skips that step with a notice.
+
+name: Release webhooks
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    name: Notify Content and Voice
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Content webhook
+        env:
+          WEBHOOK_SECRET: ${{ secrets.ROUTINE_WEBHOOK_SECRET_65981FB611C9 }}
+          WEBHOOK_URL: https://api2.cursor.sh/automations/webhook/65981fb6-11c9-51fd-86d9-5a3ad5f37344
+          TAG: ${{ github.event.release.tag_name }}
+          TITLE: ${{ github.event.release.name }}
+          NOTES: ${{ github.event.release.body }}
+          URL: ${{ github.event.release.html_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${WEBHOOK_SECRET-}" ]; then
+            echo "::notice::Skipping Content webhook because ROUTINE_WEBHOOK_SECRET_65981FB611C9 is empty"
+            exit 0
+          fi
+          payload="$(jq -nc \
+            --arg tag "${TAG}" \
+            --arg title "${TITLE}" \
+            --arg notes "${NOTES}" \
+            --arg url "${URL}" \
+            --arg version "${TAG#v}" \
+            '{tag: $tag, title: $title, notes: $notes, url: $url, version: $version}')"
+          curl -fsS --retry 3 --connect-timeout 10 --max-time 30 \
+            --header "Authorization: Bearer ${WEBHOOK_SECRET}" \
+            --header "Content-Type: application/json" \
+            --data-binary "${payload}" \
+            "${WEBHOOK_URL}"
+
+      - name: Voice webhook
+        if: ${{ !cancelled() }}
+        env:
+          WEBHOOK_SECRET: ${{ secrets.VOICE_WEBHOOK_SECRET }}
+          WEBHOOK_URL: https://api2.cursor.sh/automations/webhook/d795f4fd-070c-5243-a4d6-ef06f7676069
+          TAG: ${{ github.event.release.tag_name }}
+          TITLE: ${{ github.event.release.name }}
+          NOTES: ${{ github.event.release.body }}
+          URL: ${{ github.event.release.html_url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${WEBHOOK_SECRET-}" ]; then
+            echo "::notice::Skipping Voice webhook because VOICE_WEBHOOK_SECRET is empty"
+            exit 0
+          fi
+          payload="$(jq -nc \
+            --arg tag "${TAG}" \
+            --arg title "${TITLE}" \
+            --arg notes "${NOTES}" \
+            --arg url "${URL}" \
+            --arg version "${TAG#v}" \
+            '{tag: $tag, title: $title, notes: $notes, url: $url, version: $version}')"
+          curl -fsS --retry 3 --connect-timeout 10 --max-time 30 \
+            --header "Authorization: Bearer ${WEBHOOK_SECRET}" \
+            --header "Content-Type: application/json" \
+            --data-binary "${payload}" \
+            "${WEBHOOK_URL}"
